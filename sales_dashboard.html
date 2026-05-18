@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>美澳区销售诊断看板</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'PingFang SC','Microsoft YaHei',sans-serif;background:#0f172a;color:#e2e8f0;height:100vh;overflow-y:auto;font-size:13px;padding:16px 20px}
+.header{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.header h1{font-size:16px;font-weight:700}
+.header .meta{font-size:11px;color:#64748b}
+.group-bar{display:flex;gap:6px;margin-bottom:16px;flex-wrap:wrap}
+.grp-btn{padding:6px 14px;border-radius:6px;font-size:12px;cursor:pointer;border:1px solid #334155;color:#94a3b8;background:none;font-weight:600}
+.grp-btn.active{border-color:#3b82f6;color:#fff;background:#1d4ed8}
+.section{margin-bottom:18px}
+.section-title{font-size:12px;font-weight:700;color:#94a3b8;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.section-title::before{content:'';width:3px;height:14px;background:#3b82f6;border-radius:2px}
+.card{background:#1e293b;border-radius:8px;padding:14px;border:1px solid #334155;margin-bottom:12px}
+.grid-2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.grid-4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.kpi{background:#0f172a;border-radius:6px;padding:10px;text-align:center}
+.kpi .v{font-size:20px;font-weight:700}
+.kpi .l{font-size:10px;color:#64748b;margin-top:2px}
+.progress-bar{background:#0f172a;height:10px;border-radius:5px;overflow:hidden;margin:6px 0}
+.progress-bar .fill{height:100%;background:linear-gradient(90deg,#3b82f6,#06b6d4);border-radius:5px}
+.diag-card{background:#1e293b;border-radius:8px;padding:14px;border-left:4px solid #f97316}
+.diag-card.ok{border-left-color:#22c55e}
+.diag-card.bad{border-left-color:#ef4444}
+.diag-summary{font-size:15px;font-weight:700;margin-bottom:8px}
+.diag-action{padding:6px 10px;background:#0f172a;border-radius:5px;margin-bottom:4px;font-size:12px;color:#cbd5e1}
+.toggle{font-size:11px;color:#3b82f6;cursor:pointer;margin-top:6px;display:inline-block}
+.tree{display:none;margin-top:8px;border-left:2px solid #334155;padding-left:12px;font-size:11px;color:#94a3b8;line-height:1.8}
+.tree.open{display:block}
+.cc-list{max-height:400px;overflow-y:auto}
+.cc-item{padding:10px 12px;border-bottom:1px solid #0f172a;cursor:pointer;display:flex;align-items:center;gap:10px}
+.cc-item:hover{background:#263347}
+.dot{width:9px;height:9px;border-radius:50%;flex-shrink:0}
+.cc-info{flex:1}
+.cc-name{font-size:13px;font-weight:600}
+.cc-sub{font-size:10px;color:#64748b}
+.cc-right{text-align:right}
+.cc-gmv{font-size:13px;font-weight:600;color:#34d399}
+.cc-diag{font-size:10px;color:#94a3b8;max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.drawer{position:fixed;top:0;right:-760px;width:760px;height:100vh;background:#0f172a;border-left:1px solid #334155;transition:right .3s;z-index:100;overflow-y:auto;padding:20px;box-shadow:-10px 0 30px rgba(0,0,0,.5)}
+.drawer.open{right:0}
+.drawer-close{position:absolute;top:12px;right:12px;background:#334155;border:none;color:#fff;width:30px;height:30px;border-radius:50%;cursor:pointer;font-size:14px}
+.overlay{position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,.5);z-index:99;display:none}
+.overlay.show{display:block}
+.ch-table{width:100%;border-collapse:collapse;font-size:11px;margin-top:8px}
+.ch-table th{background:#0f172a;color:#94a3b8;padding:6px;text-align:right;font-size:10px}
+.ch-table th:first-child{text-align:left}
+.ch-table td{padding:6px;text-align:right;border-bottom:1px solid #0f172a}
+.ch-table td:first-child{text-align:left;font-weight:600}
+.good{color:#22c55e}.bad{color:#ef4444}.warn{color:#fbbf24}
+</style>
+</head>
+<body>
+<div class="header">
+  <div><h1>🎯 美澳益智销售区 · 诊断看板</h1><div class="meta" id="meta"></div></div>
+</div>
+
+<div class="group-bar" id="group-bar"></div>
+
+<div class="section"><div class="section-title">L1 团队大盘</div><div class="grid-2" id="l1"></div></div>
+<div class="section"><div class="section-title">L2 团队诊断</div><div id="l2"></div></div>
+<div class="section"><div class="section-title">L3 团队下钻</div><div class="card"><div class="cc-list" id="l3"></div></div></div>
+
+<div class="overlay" id="overlay" onclick="closeDrawer()"></div>
+<div class="drawer" id="drawer"><button class="drawer-close" onclick="closeDrawer()">✕</button><div id="l4"></div></div>
+
+<script>
+// === 数据配置 ===
+const CONFIG = {
+  DATA_URL: './data/2026-05.json',  // 前期：本地JSON文件 | 后期：API接口URL
+  REFRESH_INTERVAL: 0,              // 自动刷新间隔(ms)，0=不刷新
+};
+
+let D, ALL_CCS, TH;
+
+async function loadData() {
+  try {
+    const resp = await fetch(CONFIG.DATA_URL);
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    D = await resp.json();
+    ALL_CCS = D.cc_list;
+    TH = D.thresholds;
+        render();
+    if (CONFIG.REFRESH_INTERVAL > 0) {
+      setTimeout(loadData, CONFIG.REFRESH_INTERVAL);
+    }
+  } catch(e) {
+    document.getElementById('l1').innerHTML = `<div class="card" style="color:#ef4444">数据加载失败: ${e.message}<br>请确认 ${CONFIG.DATA_URL} 文件存在</div>`;
+  }
+}
+
+loadData();
+let curGroup = 'all';
+
+
+// 组切换
+const groups = ['all','CC01组','CC11组','CC16组'];
+const tlMap = {'CC01组':'赵帅/时晗','CC11组':'刘小琴','CC16组':'李云凡'};
+document.getElementById('group-bar').innerHTML = groups.map(g =>
+  `<button class="grp-btn ${g===curGroup?'active':''}" onclick="switchGroup('${g}')">${g==='all'?'全部(美澳区)':g+' ('+tlMap[g]+')'}</button>`
+).join('');
+
+function switchGroup(g) {
+  curGroup = g;
+  document.querySelectorAll('.grp-btn').forEach(b => b.classList.toggle('active', b.textContent.includes(g==='all'?'全部':g)));
+  render();
+}
+
+function getCCS() {
+  if (curGroup === 'all') return ALL_CCS;
+  return ALL_CCS.filter(c => c.team_group === curGroup);
+}
+
+function render() { renderL1(); renderL2(); renderL3(); }
+
+function renderL1() {
+  const ccs = getCCS();
+  const s = {
+    分发: ccs.reduce((a,c)=>a+c.month.分发,0),
+    约课: ccs.reduce((a,c)=>a+c.month.约课,0),
+    到课: ccs.reduce((a,c)=>a+c.month.到课,0),
+    成交: ccs.reduce((a,c)=>a+c.month.成交,0),
+    GMV: ccs.reduce((a,c)=>a+c.month.GMV,0),
+    目标: ccs.reduce((a,c)=>a+c.salary.GMV目标,0),
+    单量标: ccs.reduce((a,c)=>a+c.salary.单量目标,0),
+  };
+  s.滚转 = s.分发>0 ? s.成交/s.分发 : 0;
+  s.约课率 = s.分发>0 ? s.约课/s.分发 : 0;
+  s.到课率 = s.约课>0 ? s.到课/s.约课 : 0;
+  s.到课转化 = s.到课>0 ? s.成交/s.到课 : 0;
+  s.ASP = s.成交>0 ? Math.round(s.GMV/s.成交) : 0;
+  const 达成 = s.目标>0 ? (s.GMV/s.目标*100).toFixed(1) : 0;
+
+  document.getElementById('l1').innerHTML = `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:#94a3b8;margin-bottom:4px">
+        <span>GMV达成</span><span>¥${s.GMV.toLocaleString()} / ¥${s.目标.toLocaleString()}</span>
+      </div>
+      <div style="font-size:24px;font-weight:700;color:${达成>=95?'#22c55e':'#ef4444'}">${达成}%</div>
+      <div class="progress-bar"><div class="fill" style="width:${Math.min(达成,100)}%"></div></div>
+      <div class="grid-4" style="margin-top:10px">
+        <div class="kpi"><div class="v">${s.成交}/${s.单量标}</div><div class="l">单量</div></div>
+        <div class="kpi"><div class="v">${(s.滚转*100).toFixed(1)}%</div><div class="l">滚转</div></div>
+        <div class="kpi"><div class="v">¥${s.ASP}</div><div class="l">ASP</div></div>
+        <div class="kpi"><div class="v">${ccs.length}</div><div class="l">CC人数</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-size:11px;color:#94a3b8;margin-bottom:8px">漏斗</div>
+      <div class="grid-4">
+        <div class="kpi"><div class="v">${s.分发}</div><div class="l">分发</div></div>
+        <div class="kpi"><div class="v">${s.约课}</div><div class="l">约课 ${(s.约课率*100).toFixed(0)}%</div></div>
+        <div class="kpi"><div class="v">${s.到课}</div><div class="l">到课 ${(s.到课率*100).toFixed(0)}%</div></div>
+        <div class="kpi"><div class="v">${s.成交}</div><div class="l">成交 ${(s.到课转化*100).toFixed(0)}%</div></div>
+      </div>
+    </div>
+  `;
+}
+
+function renderL2() {
+  const ccs = getCCS();
+  const s = {
+    GMV: ccs.reduce((a,c)=>a+c.month.GMV,0),
+    目标: ccs.reduce((a,c)=>a+c.salary.GMV目标,0),
+    分发: ccs.reduce((a,c)=>a+c.month.分发,0),
+    成交: ccs.reduce((a,c)=>a+c.month.成交,0),
+    到课: ccs.reduce((a,c)=>a+c.month.到课,0),
+  };
+  const 达成 = s.目标>0 ? s.GMV/s.目标 : 1;
+  const 滚转 = s.分发>0 ? s.成交/s.分发 : 0;
+  const 到课转化 = s.到课>0 ? s.成交/s.到课 : 0;
+
+  let summary, level, actions;
+  if (达成 >= 0.95) {
+    summary = `✅ GMV达成 ${(达成*100).toFixed(1)}%，节奏正常`;
+    level = 'ok';
+    actions = ['保持当前节奏，重点关注尾部CC'];
+  } else {
+    // 找未达标CC
+    const underCC = ccs.filter(c => c.salary.GMV目标>0 && c.month.GMV/c.salary.GMV目标 < 0.8);
+    const weakest = underCC.sort((a,b) => (a.month.GMV/(a.salary.GMV目标||1)) - (b.month.GMV/(b.salary.GMV目标||1)));
+    summary = `⚠️ GMV达成 ${(达成*100).toFixed(1)}%，落后 ${((1-达成)*100).toFixed(0)}pp`;
+    level = 达成 < 0.7 ? 'bad' : '';
+    // 缺口缺多少GMV
+    const gap = s.目标 - s.GMV;
+    actions = [
+      `📉 还差 ¥${Math.round(gap/1000)}k 才达标，需在剩余天数补回`,
+      `📋 ${underCC.length}人未达80%：${weakest.slice(0,3).map(c=>c.name+'('+Math.round(c.month.GMV/c.salary.GMV目标*100)+'%)').join('、')}`,
+    ];
+  }
+
+  // 渠道热力图：从当前组CC聚合渠道数据(从数据动态读取一级渠道)
+  const chNames = D.team_channels ? Object.keys(D.team_channels) : ['转介绍','投放','商务','拓科','其他'];
+  const chAgg = {};
+  chNames.forEach(ch => { chAgg[ch] = {分发:0,约课:0,到课:0,成交:0,GMV:0}; });
+  ccs.forEach(c => {
+    if (!c.channels) return;
+    chNames.forEach(ch => {
+      const d = c.channels[ch];
+      if (!d) return;
+      chAgg[ch].分发 += d.分发||0;
+      chAgg[ch].约课 += d.约课||0;
+      chAgg[ch].到课 += d.到课||0;
+      chAgg[ch].成交 += d.成交||0;
+      chAgg[ch].GMV += d.GMV||0;
+    });
+  });
+  // 计算率值
+  chNames.forEach(ch => {
+    const a = chAgg[ch];
+    a.约课率 = a.分发>0 ? a.约课/a.分发 : 0;
+    a.到课率 = a.约课>0 ? a.到课/a.约课 : 0;
+    a.到课转化率 = a.到课>0 ? a.成交/a.到课 : 0;
+    a.滚转 = a.分发>0 ? a.成交/a.分发 : 0;
+    a.ASP = a.成交>0 ? Math.round(a.GMV/a.成交) : 0;
+    a.GMV占比 = s.GMV>0 ? a.GMV/s.GMV : 0;
+  });
+
+  // 色阶函数(基于目标达成率: ≥95%绿, 80-95%黄, <80%红)
+  const heatColor = (val, target) => {
+    if (!target || val===0) return '#64748b';
+    const rate = val / target;
+    return rate>=0.95?'#22c55e':rate>=0.80?'#fbbf24':'#ef4444';
+  };
+
+  // 渠道目标值
+  const CT = D.channel_targets || {};
+
+  // 计算每个渠道的"损失GMV"+最弱漏斗环节
+  const chDiag = chNames.map(ch => {
+    const a = chAgg[ch];
+    const t = CT[ch] || {};
+    if (a.分发 === 0 || !t['滚转_目标']) return null;
+    const targetGMV = a.分发 * t['滚转_目标'] * (t['ASP_目标'] || a.ASP);
+    const loss = Math.max(0, targetGMV - a.GMV);
+    // 最弱漏斗环节(差距绝对值最大)
+    const gaps = [
+      {name:'约课率', actual:a.约课率, target:t['分发约课率_目标']||0},
+      {name:'到课率', actual:a.到课率, target:t['约课到课率_目标']||0},
+      {name:'到课转化', actual:a.到课转化率, target:t['到课转化率_目标']||0},
+    ].filter(g => g.target > 0);
+    gaps.sort((x,y) => (y.target-y.actual) - (x.target-x.actual));
+    const weakStep = gaps[0];
+    return { ch, loss, lossPct: s.目标>0?loss/s.目标:0, weakStep, ...a };
+  }).filter(Boolean).sort((x,y) => y.loss - x.loss);
+
+  // Top3损失渠道作为重点关注
+  const top3 = chDiag.slice(0,3).filter(x => x.loss > 0);
+  const weakestCh = top3[0]?.ch;
+
+  const heatRows = chNames.map(ch => {
+    const a = chAgg[ch], t = CT[ch] || {};
+    if (a.分发 === 0) return '';
+    const isWeak = ch === weakestCh;
+    const rowBg = isWeak ? 'background:#1c1017;' : '';
+    return `<tr style="${rowBg}">
+      <td style="font-weight:700;${isWeak?'color:#ef4444':''}">
+        ${isWeak?'⚠️ ':''}${ch}
+      </td>
+      <td>${a.分发}</td>
+      <td style="color:${heatColor(a.到课率,t['约课到课率_目标'])}">${(a.到课率*100).toFixed(0)}%</td>
+      <td style="color:${heatColor(a.到课转化率,t['到课转化率_目标'])}">${(a.到课转化率*100).toFixed(0)}%</td>
+      <td style="color:${heatColor(a.滚转,t['滚转_目标'])}">${(a.滚转*100).toFixed(1)}%</td>
+      <td>${(a.GMV占比*100).toFixed(0)}%</td>
+    </tr>`;
+  }).filter(Boolean).join('');
+
+  // 重点诊断:Top损失渠道 + 最弱环节
+  const weakMsg = top3.length > 0 ? `<div style="margin-top:8px;padding:8px 10px;background:#1c1017;border-radius:5px;font-size:11px;color:#fca5a5;line-height:1.7">
+    <div style="color:#ef4444;font-weight:700;margin-bottom:4px">🎯 主要损失渠道(按损失GMV排序):</div>
+    ${top3.map((x,i) => `<div>${i+1}. <b style="color:#fff">${x.ch}</b> 损失¥${Math.round(x.loss/1000)}k(${(x.lossPct*100).toFixed(1)}%) — ${x.weakStep ? `最弱<b style="color:#fbbf24">${x.weakStep.name}</b> 实际${(x.weakStep.actual*100).toFixed(0)}% vs 目标${(x.weakStep.target*100).toFixed(0)}%(差${((x.weakStep.target-x.weakStep.actual)*100).toFixed(0)}pp)` : ''}</div>`).join('')}
+    <div style="margin-top:6px;color:#94a3b8">合计损失¥${Math.round(top3.reduce((a,x)=>a+x.loss,0)/1000)}k，${top3.length>=2?'重点优化':'重点优化'}<b style="color:#fff">${top3[0].ch}</b>的<b style="color:#fbbf24">${top3[0].weakStep?.name||'转化'}</b></div>
+  </div>` : '';
+
+  document.getElementById('l2').innerHTML = `
+    <div class="diag-card ${level}">
+      <div class="diag-summary">${summary}</div>
+      ${actions.map(a => `<div class="diag-action">${a}</div>`).join('')}
+    </div>
+    <div class="card" style="margin-top:12px">
+      <div style="font-size:11px;color:#94a3b8;margin-bottom:8px;display:flex;align-items:center;gap:6px">
+        <span style="font-size:14px">🔥</span> 渠道热力图 <span style="color:#475569;font-size:10px">(绿≥95%目标 黄80-95% 红<80%)</span>
+      </div>
+      <table class="ch-table">
+        <thead><tr><th>渠道</th><th>分发</th><th>到课率</th><th>到课转化</th><th>滚转</th><th>GMV占比</th></tr></thead>
+        <tbody>${heatRows}</tbody>
+      </table>
+      ${weakMsg}
+    </div>
+  `;
+}
+
+function renderL3() {
+  const ccs = getCCS().sort((a,b) => {
+    const pa = a.salary.GMV目标>0 ? a.month.GMV/a.salary.GMV目标 : 2;
+    const pb = b.salary.GMV目标>0 ? b.month.GMV/b.salary.GMV目标 : 2;
+    return pa - pb;  // 达成率低的排前面
+  });
+  document.getElementById('l3').innerHTML = ccs.map(c => {
+    const prog = c.salary.GMV目标>0 ? (c.month.GMV/c.salary.GMV目标*100).toFixed(0) : '-';
+    return `
+      <div class="cc-item" onclick="showDrawer('${c.cc_id}')">
+        <div class="dot" style="background:${c.risk_color}"></div>
+        <div class="cc-info">
+          <div class="cc-name">${c.name} <span style="font-size:10px;color:#64748b">${c.group}·${c.days}天</span></div>
+          <div class="cc-sub">${c.diagnose.summary}</div>
+        </div>
+        <div class="cc-right">
+          <div class="cc-gmv" style="color:${prog>=100?'#22c55e':prog>=80?'#fbbf24':'#ef4444'}">¥${Math.round(c.month.GMV/1000)}k (${prog}%)</div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function showDrawer(id) {
+  const c = ALL_CCS.find(x=>x.cc_id===id);
+  if (!c) return;
+  const m = c.month, ch = c.channels, sal = c.salary, cd = c.diagnose;
+  const prog = sal.GMV目标>0 ? (m.GMV/sal.GMV目标*100).toFixed(1) : '-';
+
+  const channels = D.team_channels ? Object.keys(D.team_channels) : Object.keys(ch);
+  const CTd = D.channel_targets || {};
+  const chRows = channels.map(name => {
+    const d = ch[name];
+    if (!d || d.分发===0) return `<tr><td>${name}</td><td colspan="5" style="color:#475569">-</td></tr>`;
+    const t = CTd[name] || {};
+    const cls = (v,target) => !target?'':v>=target*0.95?'good':v>=target*0.80?'warn':'bad';
+    return `<tr>
+      <td>${name}</td><td>${d.分发}</td>
+      <td class="${cls(d.约课率,t['分发约课率_目标'])}">${(d.约课率*100).toFixed(0)}%</td>
+      <td class="${cls(d.到课率,t['约课到课率_目标'])}">${(d.到课率*100).toFixed(0)}%</td>
+      <td class="${cls(d.到课转化率,t['到课转化率_目标'])}">${(d.到课转化率*100).toFixed(0)}%</td>
+      <td>${d.成交} (¥${Math.round(d.GMV/1000)}k)</td>
+    </tr>`;
+  }).join('');
+
+  // 薪酬计算 - 加权单量(投放权重1.25, 转介绍权重0.8, 其他1.0)
+  // 一级渠道映射: 投放-主投/投放-辅投→投放; 转介绍/转介绍联投→转介绍; 海外xx商务+拓科+其他→其他
+  const wuTouFa = (ch['投放-主投']?.成交||0) + (ch['投放-辅投']?.成交||0);
+  const wuZhuanJie = (ch['转介绍']?.成交||0) + (ch['转介绍联投']?.成交||0);
+  const wuOther = (ch['海外商务']?.成交||0) + (ch['海外港澳商务']?.成交||0) + (ch['海外台湾商务']?.成交||0) + (ch['海外Local商务']?.成交||0) + (ch['拓科导流']?.成交||0) + (ch['其他']?.成交||0);
+  const wuCalc = wuTouFa*1.25 + wuZhuanJie*0.8 + wuOther*1;
+  const wuTarget = sal.单量目标 || 1;
+  const wuPct = wuTarget>0 ? wuCalc/wuTarget : 0;
+  const wuRate = wuCalc>=65?12:wuCalc>=51?11.5:wuCalc>=37?11:wuCalc>=28?10:wuCalc>=23?9:wuCalc>=19?8:wuCalc>=14?6:wuCalc>=9?4:0;
+  const cpRate = wuPct>=1.5?1.75:wuPct>=1.3?1.5:wuPct>=1.1?1:wuPct>=1.0?1:wuPct>=0.9?-1:wuPct>=0.8?-2:-3;
+  const totalRate = Math.max(0, wuRate + cpRate);
+  const baseFloat = sal.总薪资 - sal.个人提成 + sal.退费扣款;
+
+  document.getElementById('l4').innerHTML = `
+    <div style="display:flex;align-items:center;gap:14px;margin-bottom:16px;padding-right:40px">
+      <div style="width:44px;height:44px;border-radius:50%;background:${c.risk_color};display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:700">${c.name[0]}</div>
+      <div><div style="font-size:18px;font-weight:700">${c.name}</div><div style="font-size:11px;color:#64748b">${c.cc_id} · ${c.group} · 在职${c.days}天 · ${c.team_group}</div></div>
+      <div style="margin-left:auto;padding:5px 12px;border-radius:6px;background:${c.risk_color};color:#fff;font-weight:700">${c.risk_level} ${c.risk_score}分</div>
+    </div>
+
+    <div class="diag-card ${cd.level}" style="margin-bottom:14px">
+      <div class="diag-summary" style="font-size:14px">${cd.summary}</div>
+      ${cd.actions.map(a=>`<div class="diag-action">${a}</div>`).join('')}
+      ${cd.tree&&cd.tree.length?`<span class="toggle" onclick="this.nextElementSibling.classList.toggle('open');this.textContent=this.nextElementSibling.classList.contains('open')?'收起 ▲':'展开推导 ▼'">展开推导 ▼</span><div class="tree">${cd.tree.map(n=>'<b>'+n.level+' '+n.title+'</b><br>'+n.items.map(i=>'  '+i).join('<br>')).join('<br><br>')}</div>`:''}
+    </div>
+
+    <div class="card">
+      <div style="font-size:11px;color:#64748b;margin-bottom:6px">📊 本月产出</div>
+      <div class="grid-4">
+        <div class="kpi"><div class="v" style="color:${prog>=100?'#22c55e':'#ef4444'}">¥${Math.round(m.GMV/1000)}k</div><div class="l">GMV (${prog}%)</div></div>
+        <div class="kpi"><div class="v">${m.成交}/${sal.单量目标}</div><div class="l">成交/目标</div></div>
+        <div class="kpi"><div class="v">${(m.滚转*100).toFixed(1)}%</div><div class="l">滚转</div></div>
+        <div class="kpi"><div class="v">¥${m.ASP}</div><div class="l">ASP</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:11px;color:#64748b;margin-bottom:6px">🎯 分渠道转化 (红=低于阈值P50)</div>
+      <table class="ch-table">
+        <thead><tr><th>渠道</th><th>分发</th><th>约课率</th><th>到课率</th><th>到课转化</th><th>成交(GMV)</th></tr></thead>
+        <tbody>${chRows}</tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div style="font-size:11px;color:#64748b;margin-bottom:6px">💰 薪酬拆解</div>
+      <div style="display:flex;gap:8px;margin-bottom:8px">
+        <div style="flex:1;background:#0f172a;border-radius:6px;padding:8px;text-align:center">
+          <div style="font-size:18px;font-weight:700;color:#22c55e">¥${sal.总薪资.toLocaleString()}</div>
+          <div style="font-size:10px;color:#64748b">预估到手</div>
+        </div>
+      </div>
+      <table class="ch-table" style="margin-top:4px">
+        <tbody>
+          <tr><td>基本+浮动</td><td style="color:#94a3b8">¥${baseFloat.toLocaleString()}</td><td style="font-size:10px;color:#475569">含考勤${(sal.出勤率*100).toFixed(0)}%</td></tr>
+          <tr><td>个人提成</td><td style="color:#34d399">+¥${sal.个人提成.toLocaleString()}</td><td style="font-size:10px;color:#475569">提点${totalRate.toFixed(1)}%</td></tr>
+          <tr><td>退费扣款</td><td style="color:#ef4444">${sal.退费扣款>0?'-¥'+sal.退费扣款.toLocaleString():'¥0'}</td><td style="font-size:10px;color:#475569">消课0-9节</td></tr>
+        </tbody>
+      </table>
+      <div style="margin-top:8px;padding:6px 8px;background:#0f172a;border-radius:5px;font-size:10px;color:#94a3b8">
+        📐 加权单量 <b style="color:#e2e8f0">${wuCalc.toFixed(1)}</b>
+        (投放${wuTouFa}×1.25 + 转介绍${wuZhuanJie}×0.8 + 其他${wuOther}×1)
+        &nbsp;|&nbsp; 完成率 <b style="color:${wuPct>=1?'#22c55e':'#fbbf24'}">${(wuPct*100).toFixed(0)}%</b>
+        &nbsp;|&nbsp; 提点 = ${wuRate}% + ${cpRate>0?'+':''}${cpRate}% = <b>${totalRate.toFixed(1)}%</b>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-size:11px;color:#64748b;margin-bottom:6px">💚 状态</div>
+      <div class="grid-4">
+        <div class="kpi"><div class="v">¥${sal.总薪资.toLocaleString()}</div><div class="l">月薪</div></div>
+        <div class="kpi"><div class="v">${(sal.出勤率*100).toFixed(0)}%</div><div class="l">出勤</div></div>
+        <div class="kpi"><div class="v">${c.call.平均每通_秒}s</div><div class="l">每通时长</div></div>
+        <div class="kpi"><div class="v">${c.call.拨打次数}</div><div class="l">拨打次数</div></div>
+      </div>
+    </div>
+  `;
+  document.getElementById('drawer').classList.add('open');
+  document.getElementById('overlay').classList.add('show');
+}
+
+function closeDrawer() {
+  document.getElementById('drawer').classList.remove('open');
+  document.getElementById('overlay').classList.remove('show');
+}
+</script>
+</body>
+</html>
