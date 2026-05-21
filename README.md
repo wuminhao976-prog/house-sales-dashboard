@@ -1,8 +1,22 @@
-# Example Data
+# AI 工具应用实践
 
-All files in this directory contain **fake/sanitized** data for demonstration purposes only.
+本仓库记录个人在业务运营工作中使用 AI 工具（Claude）的实践过程，包括项目产出、学习积累和方法论沉淀。
 
-- `sample_turnover_warning.csv` - Sample turnover warning list (63 records)
-- `sample_active_cc.csv` - Sample active CC list (8 records)
+## 目录结构
 
-No real employee names, IDs, or business data are included.
+```
+├── weekly-reports/          # AI 使用周报
+├── projects/                # 项目产出（脱敏）
+│   ├── sales-dashboard/     # 销售运营诊断看板
+│   ├── refund-analysis/     # 退费归因分析
+│   ├── channel-diagnosis/   # 渠道经营诊断
+│   └── dingtalk-push/       # 钉钉机器人推送
+├── skills-and-mcp/          # 学习到的 Skill / MCP 配置
+└── knowledge-base/          # 知识库构造方法论
+```
+
+## 更新记录
+
+| 日期 | 更新内容 |
+|------|---------|
+| 2026-05-21 | 初始化仓库，上传第二周周报及项目产出 |
